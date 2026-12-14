@@ -71,8 +71,8 @@ data class LibraryState(
     val isOptionsPanelOpen: Boolean = false,
 
     // Current library tab for quick filter access
-    val currentTab: LibraryTab = LibraryTab.ALL,
-    val visibleLibraryTabs: List<LibraryTab> = PrefManager.libraryTabs.filter { it in LibraryTab.visibleEntries },
+    val currentTab: LibraryTab = LibraryTab.LOCAL,
+    val visibleLibraryTabs: List<LibraryTab> = listOf(LibraryTab.LOCAL),
 
     // Per-source game counts for tab badges
     val allCount: Int = 0,
