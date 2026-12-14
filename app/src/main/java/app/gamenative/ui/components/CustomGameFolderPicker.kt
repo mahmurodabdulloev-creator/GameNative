@@ -122,8 +122,7 @@ private fun downloadsPath(context: Context, docId: String): String? = when {
 }
 
 private fun needsAllFilesAccess(uri: Uri): Boolean =
-    !BuildConfig.MODERN_ANDROID &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
         uri.authority == DOWNLOADS_AUTHORITY &&
         DocumentsContract.getTreeDocumentId(uri).startsWith("msd:") &&
         !Environment.isExternalStorageManager()
@@ -179,6 +178,7 @@ fun rememberCustomGameFolderPicker(
     val currentOnPathSelected by rememberUpdatedState(onPathSelected)
     val currentOnFailure by rememberUpdatedState(onFailure)
     var pendingUri by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var pendingPicker by rememberSaveable { mutableStateOf(false) }
     val pickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
@@ -201,6 +201,14 @@ fun rememberCustomGameFolderPicker(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && pendingPicker) {
+                pendingPicker = false
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()) {
+                    pickerLauncher.launch(null)
+                } else {
+                    currentOnFailure(context.getString(R.string.custom_game_folder_picker_error))
+                }
+            }
             val uri = pendingUri
             if (event == Lifecycle.Event.ON_RESUME && uri != null && !needsAllFilesAccess(uri)) {
                 pendingUri = null
@@ -220,7 +228,15 @@ fun rememberCustomGameFolderPicker(
         CustomGameFolderPicker(
             launchPicker = {
                 pendingUri = null
-                pickerLauncher.launch(null)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                    pendingPicker = true
+                    if (!CustomGameScanner.requestManageExternalStoragePermission(context)) {
+                        pendingPicker = false
+                        currentOnFailure(context.getString(R.string.custom_game_folder_picker_error))
+                    }
+                } else {
+                    pickerLauncher.launch(null)
+                }
             },
         )
     }
