@@ -25,6 +25,13 @@ jobs:
           packages: platform-tools
       - name: Install Android tools
         run: sdkmanager "platforms;android-36" "ndk;27.3.13750724" "cmake;3.22.1"
+      - name: Configure local Android SDK
+        shell: bash
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk" && test -d "$sdk"
+          printf 'sdk.dir=%s\n' "$sdk" > local.properties
+          test -s local.properties
       - name: Build ARM64 debug APK
         run: bash gradlew :app:assembleModernDebug --no-daemon --no-configuration-cache --stacktrace --max-workers=2
       - uses: actions/upload-artifact@v4
