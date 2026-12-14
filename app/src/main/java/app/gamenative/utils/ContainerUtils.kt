@@ -1510,7 +1510,8 @@ object ContainerUtils {
         }
 
         val resolvedGameFolderPath = if (gameSource == GameSource.CUSTOM_GAME) {
-            CustomGameScanner.migrateToInternalStorage(gameFolderPath)
+            // Keep the selected local game in place, including on the primary volume.
+            gameFolderPath
         } else {
             StorageUtils.resolveLegacyGameDir(gameFolderPath)
         }
