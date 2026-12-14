@@ -1,0 +1,30 @@
+name: GameNative Lite ARM64
+on:
+  push:
+    branches: [gamenative-lite]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android tools
+        run: sdkmanager "platforms;android-36" "ndk;27.3.13750724" "cmake;3.22.1"
+      - name: Build ARM64 debug APK
+        run: bash gradlew :app:assembleModernDebug --no-daemon --no-configuration-cache --stacktrace --max-workers=2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameNative-Lite-arm64-debug
+          path: app/build/outputs/apk/modern/debug/*.apk
+          if-no-files-found: error
