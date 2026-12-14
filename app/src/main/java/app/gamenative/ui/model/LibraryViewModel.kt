@@ -795,27 +795,15 @@ class LibraryViewModel @Inject constructor(
     private val _importState = MutableStateFlow(CustomGameImportState())
     val importState: StateFlow<CustomGameImportState> = _importState.asStateFlow()
 
-    // Runs in viewModelScope so the copy survives configuration changes; a scope tied to the
-    // composition would abort a "remove original" import partway through the move
+    // Retain the former import callback for callers, but register the original path only.
+    @Suppress("UNUSED_PARAMETER")
     fun importCustomGame(uri: Uri, removeOriginal: Boolean) {
-        if (_importState.value.isImporting) return
-        _importState.value = CustomGameImportState(isImporting = true)
-        viewModelScope.launch(Dispatchers.IO) {
-            var lastShown = 0L
-            val result = CustomGameImporter.importFromTreeUri(context, uri, removeOriginal) { progress ->
-                if (progress.copiedBytes - lastShown > 8_000_000L) {
-                    lastShown = progress.copiedBytes
-                    _importState.value = CustomGameImportState(isImporting = true, progress = progress)
-                }
-            }
-            _importState.value = CustomGameImportState()
-            result.onSuccess { path ->
-                addCustomGameFolder(path)
-                SnackbarManager.show(context.getString(R.string.custom_game_import_success))
-            }.onFailure {
-                SnackbarManager.show(context.getString(R.string.custom_game_import_failed))
-            }
+        val path = app.gamenative.ui.components.getPathFromTreeUri(context, uri)
+        if (path == null || !File(path).isDirectory || !File(path).canRead()) {
+            SnackbarManager.show(context.getString(R.string.custom_game_folder_add_failed))
+            return
         }
+        addCustomGameFolder(path)
     }
 
     fun addCustomGameFolder(path: String) {
