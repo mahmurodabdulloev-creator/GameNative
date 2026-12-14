@@ -639,20 +639,9 @@ class LibraryViewModel @Inject constructor(
     }
 
     private fun updateVisibleLibraryTabs(visibleTabs: List<LibraryTab>) {
-        var tabChanged = false
-        _state.update { currentState ->
-            val currentTab = if (currentState.currentTab in visibleTabs) {
-                currentState.currentTab
-            } else {
-                tabChanged = true
-                LibraryTab.ALL
-            }
-            currentState.copy(
-                currentTab = currentTab,
-                visibleLibraryTabs = visibleTabs,
-            )
-        }
-        if (tabChanged) onFilterApps(0)
+        val changed = _state.value.currentTab != LibraryTab.LOCAL
+        _state.update { it.copy(currentTab = LibraryTab.LOCAL, visibleLibraryTabs = listOf(LibraryTab.LOCAL)) }
+        if (changed) onFilterApps(0)
     }
 
     fun onSearchQuery(value: String) {
