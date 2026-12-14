@@ -667,35 +667,19 @@ private fun LibraryScreenContent(
             if (!canAccess && !CustomGameScanner.hasStoragePermission(context, path)) {
                 requestPermissionsForPath(context, path, storagePermissionLauncher)
             }
-            onAddCustomGameFolder(path)
+            if (canAccess) {
+                onAddCustomGameFolder(path)
+            } else {
+                SnackbarManager.show(context.getString(R.string.custom_game_folder_add_failed))
+            }
         },
         onFailure = {
             SnackbarManager.show(context.getString(R.string.custom_game_folder_add_failed))
         },
     )
 
-    // Modern add path: import the picked folder into app-owned storage via the SAF grant,
-    // since the map-in-place flow needs MANAGE_EXTERNAL_STORAGE
-    var showModernImportDialog by remember { mutableStateOf(false) }
-    var importRemoveOriginal by rememberSaveable { mutableStateOf(false) }
-    val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree(),
-    ) { uri ->
-        if (uri != null) {
-            onImportCustomGame(uri, importRemoveOriginal)
-        }
-    }
-
-    // Handle opening folder picker (with dialog check)
-    val onAddCustomGameClick = {
-        if (BuildConfig.MODERN_ANDROID) {
-            showModernImportDialog = true
-        } else if (PrefManager.showAddCustomGameDialog) {
-            showAddCustomGameDialog = true
-        } else {
-            folderPicker.launchPicker()
-        }
-    }
+    // Local games are linked in place; never copy their contents.
+    val onAddCustomGameClick = { folderPicker.launchPicker() }
 
     BackHandler(enabled = isSystemMenuOpen) {
         isSystemMenuOpen = false
@@ -1611,69 +1595,6 @@ private fun LibraryScreenContent(
                 },
             )
 
-        }
-
-        // Pre-import dialog (modern add path)
-        if (showModernImportDialog) {
-            ThemedAlertDialog(
-                onDismissRequest = { showModernImportDialog = false },
-                title = { Text(stringResource(R.string.add_custom_game_dialog_title)) },
-                text = {
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                        Text(stringResource(R.string.custom_game_import_dialog_message))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FocusCheckboxRow(
-                            checked = importRemoveOriginal,
-                            onCheckedChange = { importRemoveOriginal = it },
-                        ) {
-                            Text(stringResource(R.string.custom_game_import_remove_original))
-                        }
-                    }
-                },
-                confirmButton = {
-                    RingTextButton(
-                        onClick = {
-                            showModernImportDialog = false
-                            importLauncher.launch(null)
-                        },
-                    ) {
-                        Text(stringResource(R.string.continue_action))
-                    }
-                },
-                dismissButton = {
-                    RingTextButton(onClick = { showModernImportDialog = false }) {
-                        Text(stringResource(R.string.cancel))
-                    }
-                },
-                containerColor = PluviaTheme.dialogContainerColor,
-                titleContentColor = PluviaTheme.dialogTitleColor,
-                textContentColor = PluviaTheme.dialogTextColor,
-            )
-        }
-
-        // Import progress dialog (modern add path)
-        if (importState.isImporting) {
-            ThemedAlertDialog(
-                onDismissRequest = { },
-                title = { Text(stringResource(R.string.custom_game_importing)) },
-                text = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(color = PluviaTheme.progressColor)
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column {
-                            val mb = (importState.progress?.copiedBytes ?: 0L) / 1_000_000L
-                            Text("$mb MB")
-                            importState.progress?.currentFile?.let {
-                                Text(text = it, maxLines = 1)
-                            }
-                        }
-                    }
-                },
-                confirmButton = { },
-                containerColor = PluviaTheme.dialogContainerColor,
-                titleContentColor = PluviaTheme.dialogTitleColor,
-                textContentColor = PluviaTheme.dialogTextColor,
-            )
         }
 
         // Add custom game dialog
