@@ -5524,6 +5524,16 @@ private fun getWineStartCommand(
         launch.workingDir?.let { guestProgramLauncherComponent.workingDir = it }
         storeLaunchEnvironment = launch.environment
         return launch.command
+    } else if (isCustomGame && CustomGameScanner.linkedPathForAppId(appId) != null) {
+        val folder = CustomGameScanner.accessibleLinkedPathForAppId(appId)
+        val executable = CustomGameScanner.getLaunchExecutable(container)
+        if (folder == null || executable.isBlank()) {
+            Timber.tag("XServerScreen").w("The linked folder or executable is no longer accessible: $appId")
+            return "winhandler.exe \"wfm.exe\""
+        }
+        guestProgramLauncherComponent.workingDir = File(folder, executable).parentFile
+        envVars.put("WINEPATH", "A:\\")
+        "\"A:\\${executable.replace('/', '\\')}\""
     } else if (isCustomGame) {
         // For Custom Games, we can launch even without appLaunchInfo
         // Use the executable path from container config. If missing, try to auto-detect

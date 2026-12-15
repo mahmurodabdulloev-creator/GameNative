@@ -78,4 +78,17 @@ class CustomGameFolderPickerTest {
         val uri = DocumentsContract.buildTreeDocumentUri("com.example.cloud.documents", "acct:folder/1")
         assertNull(getPathFromTreeUri(context, uri))
     }
+
+    @Test fun directGamePickerResolvesLocalStorageAndDownloadsButNotCloudIds() {
+        val root = Environment.getExternalStorageDirectory().path
+        val local = storageTree("primary:Games/My Game")
+        assertEquals("$root/Games/My Game", getPathFromTreeUri(context, local, localGameOnly = true))
+        val download = downloadsTree("raw:/storage/emulated/0/Download/My Game")
+        assertEquals("/storage/emulated/0/Download/My Game", getPathFromTreeUri(context, download, localGameOnly = true))
+
+        val masqueradingRemote = DocumentsContract.buildTreeDocumentUri("com.example.cloud.documents", "primary:Games/My Game")
+        assertNull(getPathFromTreeUri(context, masqueradingRemote, localGameOnly = true))
+        assertNull(getPathFromTreeUri(context, storageTree("primary:Games/../../lost"), localGameOnly = true))
+        assertNull(getPathFromTreeUri(context, Uri.parse("content://com.android.externalstorage.documents/document/primary"), localGameOnly = true))
+    }
 }

@@ -1905,9 +1905,21 @@ object ContainerUtils {
         } ?: "Unknown"
     }
 
-    /**
-     * Gets the file system path for the container's A: drive
-     */
+    /** Replaces any stale A: drive without changing other user mappings. */
+    fun pinLocalGameDrive(container: Container, folder: String, persist: Boolean) {
+        val requested = buildString {
+            append("A:").append(folder)
+            for (drive in Container.drivesIterator(container.drives)) {
+                if (!drive[0].equals("A", ignoreCase = true)) append(drive[0]).append(':').append(drive[1])
+            }
+        }
+        if (container.drives != requested) {
+            container.drives = requested
+            if (persist) container.saveData()
+        }
+    }
+
+    /** Gets the file system path for the container's A: drive. */
     fun getADrivePath(drives: String): String? {
         // Use the existing Container.drivesIterator logic
         for (drive in Container.drivesIterator(drives)) {

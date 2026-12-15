@@ -1886,6 +1886,22 @@ object PrefManager {
             setPref(CUSTOM_GAME_MANUAL_FOLDERS, Json.encodeToString(value))
         }
 
+    // The pinned physical directory and stable ID of each in-place game.
+    // A negative ID means its shortcut is hidden, preserving its container and
+    // preventing old managed-root auto-discovery from adding it back.
+    private val CUSTOM_GAME_LINKED_FOLDERS = stringPreferencesKey("custom_game_linked_folders_v1")
+    val customGameLinkedFolders: Map<String, Int>
+        get() = try {
+            Json.decodeFromString<Map<String, Int>>(getPref(CUSTOM_GAME_LINKED_FOLDERS, "{}"))
+        } catch (_: IllegalArgumentException) {
+            emptyMap()
+        }
+
+    suspend fun saveCustomGameLinkedFolders(value: Map<String, Int>) {
+        // Unlike the legacy asynchronous setter, report the link only after it is saved.
+        dataStore.edit { it[CUSTOM_GAME_LINKED_FOLDERS] = Json.encodeToString(value) }
+    }
+
     // Steam Controller (2026 "Triton") BLE support. OFF by default: enabling it makes every game launch connect to
     // the controller over BLE, which is pure overhead (and a runtime BT-permission prompt) for anyone without the
     // hardware. The settings switch requests the Bluetooth permissions before it can be turned on.

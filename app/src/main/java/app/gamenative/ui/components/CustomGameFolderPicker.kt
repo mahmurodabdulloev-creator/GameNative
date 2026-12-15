@@ -2,6 +2,7 @@ package app.gamenative.ui.components
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -19,12 +20,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.gamenative.BuildConfig
 import app.gamenative.R
 import app.gamenative.utils.CustomGameScanner
+import app.gamenative.utils.LinkedGamePath
 
 /**
  * Resolves the filesystem root of a storage volume identified by the volume id
@@ -70,16 +73,16 @@ private fun resolveVolumeRoot(context: Context, volumeId: String): String {
  * @param uri The tree URI returned by the document picker, or null.
  * @return The resolved filesystem path, or null if [uri] is null or conversion fails.
  */
-fun getPathFromTreeUri(context: Context, uri: Uri?): String? {
-    if (uri == null) return null
+fun getPathFromTreeUri(context: Context, uri: Uri?, localGameOnly: Boolean = false): String? {
+    if (uri == null || uri.scheme != "content" || !DocumentsContract.isTreeUri(uri)) return null
 
     return try {
         val docId = DocumentsContract.getTreeDocumentId(uri)
         when (uri.authority) {
-            EXTERNAL_STORAGE_AUTHORITY -> externalStoragePath(context, docId)
+            EXTERNAL_STORAGE_AUTHORITY -> externalStoragePath(context, docId, localGameOnly)
             DOWNLOADS_AUTHORITY -> downloadsPath(context, docId)
-            // other providers have their own ids: use one only when it points at storage that exists.
-            else -> externalStoragePath(context, docId)?.takeIf { volumeExists(docId) }
+            // Provider-specific IDs are not mount paths. This flow may not stage a copy.
+            else -> if (localGameOnly) null else externalStoragePath(context, docId)?.takeIf { volumeExists(docId) }
         }
     } catch (e: Exception) {
         null
@@ -89,17 +92,19 @@ fun getPathFromTreeUri(context: Context, uri: Uri?): String? {
 private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 private const val DOWNLOADS_AUTHORITY = "com.android.providers.downloads.documents"
 
-private fun externalStoragePath(context: Context, docId: String): String? {
-    if (!docId.contains(":")) return docId.takeIf { it.startsWith("/") }
+private fun externalStoragePath(context: Context, docId: String, localGameOnly: Boolean = false): String? {
+    if (!docId.contains(":")) return docId.takeIf { !localGameOnly && it.startsWith("/") }
     val volumeId = docId.substringBefore(":")
     val path = docId.substringAfter(":")
+    if (localGameOnly && !volumeId.matches(Regex("[a-zA-Z0-9._-]+"))) return null
+    if (localGameOnly && volumeId in setOf(".", "..")) return null
     val root = when (volumeId) {
         "primary" -> Environment.getExternalStorageDirectory().path
         // the Documents shortcut of older Android versions
         "home" -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).path
         else -> resolveVolumeRoot(context, volumeId)
     }
-    return if (path.isEmpty()) root else "$root/$path"
+    return if (localGameOnly) LinkedGamePath.below(root, path) else if (path.isEmpty()) root else "$root/$path"
 }
 
 private fun volumeExists(docId: String): Boolean {
@@ -123,7 +128,7 @@ private fun downloadsPath(context: Context, docId: String): String? = when {
 
 private fun needsAllFilesAccess(uri: Uri): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-        uri.authority == DOWNLOADS_AUTHORITY &&
+        uri.authority == DOWNLOADS_AUTHORITY && DocumentsContract.isTreeUri(uri) &&
         DocumentsContract.getTreeDocumentId(uri).startsWith("msd:") &&
         !Environment.isExternalStorageManager()
 
@@ -173,6 +178,7 @@ fun rememberCustomGameFolderPicker(
     onPathSelected: (String) -> Unit,
     onFailure: (String) -> Unit = {},
     onCancel: () -> Unit = {},
+    localGameOnly: Boolean = false,
 ): CustomGameFolderPicker {
     val context = LocalContext.current
     val currentOnPathSelected by rememberUpdatedState(onPathSelected)
@@ -187,7 +193,7 @@ fun rememberCustomGameFolderPicker(
             return@rememberLauncherForActivityResult
         }
 
-        val path = getPathFromTreeUri(context, uri)
+        val path = getPathFromTreeUri(context, uri, localGameOnly)
         if (path != null) {
             onPathSelected(path)
         } else if (needsAllFilesAccess(uri) && CustomGameScanner.requestManageExternalStoragePermission(context)) {
@@ -195,6 +201,13 @@ fun rememberCustomGameFolderPicker(
         } else {
             onFailure(context.getString(R.string.custom_game_folder_picker_error))
         }
+    }
+
+    val legacyReadPermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) pickerLauncher.launch(null)
+        else currentOnFailure(context.getString(R.string.custom_game_folder_picker_error))
     }
 
     // a Downloads folder is only readable from MediaStore with all files access: finish when the user comes back with it.
@@ -212,7 +225,7 @@ fun rememberCustomGameFolderPicker(
             val uri = pendingUri
             if (event == Lifecycle.Event.ON_RESUME && uri != null && !needsAllFilesAccess(uri)) {
                 pendingUri = null
-                val path = getPathFromTreeUri(context, uri)
+                val path = getPathFromTreeUri(context, uri, localGameOnly)
                 if (path != null) {
                     currentOnPathSelected(path)
                 } else {
@@ -234,6 +247,10 @@ fun rememberCustomGameFolderPicker(
                         pendingPicker = false
                         currentOnFailure(context.getString(R.string.custom_game_folder_picker_error))
                     }
+                } else if (localGameOnly && Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    legacyReadPermission.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
                 } else {
                     pickerLauncher.launch(null)
                 }

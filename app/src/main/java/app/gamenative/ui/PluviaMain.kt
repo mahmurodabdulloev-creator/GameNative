@@ -2717,6 +2717,17 @@ fun preLaunchApp(
     val gameId = ContainerUtils.extractGameIdFromContainerId(appId)
 
     CoroutineScope(Dispatchers.IO).launch {
+        val recordedLocalFolder = CustomGameScanner.linkedPathForAppId(appId)
+        val localFolder = if (recordedLocalFolder != null) {
+            val accessible = CustomGameScanner.accessibleLinkedPathForAppId(appId)
+            if (accessible == null) {
+                setLoadingDialogVisible(false)
+                SnackbarManager.show(context.getString(R.string.custom_game_folder_unavailable, recordedLocalFolder))
+                return@launch
+            }
+            accessible
+        } else null
+
         // Open Container forces wine prep so the user can browse the wine save dirs.
         if (!bootToContainer && app.gamenative.html5.host.Html5Routing.isHtml5App(context, appId)) {
             preLaunchHtml5()
@@ -2776,6 +2787,8 @@ fun preLaunchApp(
             )
             return@launch
         }
+        // A temporary config can also contain drive settings from another device.
+        if (localFolder != null) ContainerUtils.pinLocalGameDrive(container, localFolder, !useTemporaryOverride)
         BaseGameGate.storeAnswer(context, container, useTemporaryOverride)
 
         // Clear session metadata on every launch to ensure fresh values

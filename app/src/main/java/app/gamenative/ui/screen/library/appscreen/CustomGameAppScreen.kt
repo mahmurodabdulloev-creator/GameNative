@@ -365,8 +365,10 @@ class CustomGameAppScreen : BaseAppScreen() {
     ): List<AppMenuOption> {
         val options = mutableListOf<AppMenuOption>()
 
-        // Fetch images from SteamGridDB for Custom Games
-        options.add(getFetchImagesOption(context, libraryItem))
+        // This legacy action writes into the game directory; linked folders are not changed.
+        if (CustomGameScanner.linkedPathForAppId(libraryItem.appId) == null) {
+            options.add(getFetchImagesOption(context, libraryItem))
+        }
 
         return options
     }
@@ -466,13 +468,15 @@ class CustomGameAppScreen : BaseAppScreen() {
 
         // Delete confirmation dialog
         if (showDeleteDialog) {
+            val isLinked = CustomGameScanner.linkedPathForAppId(libraryItem.appId) != null
             ThemedAlertDialog(
                 onDismissRequest = {
                     hideDeleteDialog(libraryItem.appId)
                 },
-                title = { Text(stringResource(R.string.custom_game_delete_title)) },
+                title = { Text(stringResource(if (isLinked) R.string.custom_game_unlink_title else R.string.custom_game_delete_title)) },
                 text = {
-                    Text(text = stringResource(R.string.custom_game_delete_message, libraryItem.name))
+                    val message = if (isLinked) R.string.custom_game_unlink_message else R.string.custom_game_delete_message
+                    Text(text = stringResource(message, libraryItem.name))
                 },
                 confirmButton = {
                     RingTextButton(
@@ -480,9 +484,20 @@ class CustomGameAppScreen : BaseAppScreen() {
                             hideDeleteDialog(libraryItem.appId)
                             showDeletingDialog = true
 
-                            // Delete the game folder and container
                             scope.launch {
                                 try {
+                                    if (isLinked) {
+                                        val removed = withContext(Dispatchers.IO) {
+                                            CustomGameScanner.unlinkFolder(libraryItem.appId)
+                                        }
+                                        if (removed) {
+                                            SnackbarManager.show(context.getString(R.string.custom_game_unlinked))
+                                            onBack()
+                                        }
+                                        return@launch
+                                    }
+
+                                    // Legacy managed games retain their existing deletion behavior.
                                     // Delete the container first (needs to be on main thread)
                                     withContext(Dispatchers.Main) {
                                         ContainerUtils.deleteContainer(context, libraryItem.appId)

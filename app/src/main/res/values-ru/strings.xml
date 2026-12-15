@@ -22,7 +22,7 @@
     <string name="about">О программе</string>
     <string name="acknowledge">ОК</string>
     <string name="steam_cloud_sync_downloading_save_files">Загрузка файлов сохранения %1$d/%2$d</string>
-    <string name="action_add_game">Добавить игру</string>
+    <string name="action_add_game">Подключить папку</string>
     <string name="action_details">Подробности</string>
     <string name="action_refresh">Обновить</string>
     <string name="action_select">Выбрать</string>
@@ -35,7 +35,7 @@
     <string name="custom_game_import_failed">Не удалось импортировать</string>
     <string name="custom_game_import_dialog_message">Выберите папку с игрой. Она будет импортирована в хранилище GameNative, чтобы работать без разрешения на доступ к хранилищу. Импорт больших игр может занять несколько минут.</string>
     <string name="custom_game_import_remove_original">Удалить оригинал после импорта</string>
-    <string name="add_custom_game_dialog_title">Добавить пользовательскую игру</string>
+    <string name="add_custom_game_dialog_title">Подключить папку игры</string>
     <string name="add_custom_game_dont_show_again">Не показывать этот диалог снова</string>
     <string name="add_drive">Добавить диск</string>
     <string name="add_to_home_screen">Добавить на главный экран</string>
@@ -352,7 +352,7 @@
     <string name="custom_game_delete_message">Вы уверены, что хотите удалить %1$s?</string>
     <string name="custom_game_delete_title">Удалить игру</string>
     <string name="custom_game_folder_picker_error">Ошибка разрешения пути папки</string>
-    <string name="custom_game_folder_add_failed">Не удалось добавить эту папку. В окне выбора папки откройте память устройства и выберите папку там.</string>
+    <string name="custom_game_folder_add_failed">Не удалось открыть папку напрямую. Выбери папку во внутренней памяти или на подключённой SD-карте и разреши доступ к файлам, если Android спросит. Файлы не копировались.</string>
     <string name="custom_game_unknown_developer">Неизвестно</string>
     <string name="default_error_message">Неверный ввод</string>
     <string name="default_popup_window_title">Всплывающее окно</string>
@@ -1453,7 +1453,7 @@ https://gamenative.app
     <string name="settings_interface_show_gamepad_hints_subtitle">Показывает панель подсказок кнопок геймпада в нижней части экрана</string>
     <string name="settings_interface_icon_style">Стиль значка</string>
     <string name="settings_interface_custom_games">Пользовательские игры</string>
-    <string name="settings_interface_custom_game_import_as_steam">Импортировать пользовательские игры как игры Steam</string>
+    <string name="settings_interface_custom_game_import_as_steam">Сопоставлять только старые папки игр со Steam</string>
     <string name="settings_interface_no_external_storage">Внешнее хранилище не обнаружено</string>
     <string name="settings_interface_restart_required_title">Требуется перезагрузка</string>
     <string name="settings_interface_storage_volume_title">Том хранилища</string>
@@ -3589,4 +3589,9 @@ https://gamenative.app
     <string name="base_game_launch_anyway">Всё равно запустить</string>
     <string name="base_game_unknown_name">основная игра (приложение Steam %1$d)</string>
     <string name="base_game_uninstall_dependents">%1$s нужна для: %2$s. Они не запустятся, пока вы её не переустановите.</string>
+    <string name="custom_game_folder_linked">Папка подключена без копирования: %1$s</string>
+    <string name="custom_game_folder_unavailable">Исходная папка недоступна: %1$s. Подключи накопитель или верни доступ к файлам.</string>
+    <string name="custom_game_unlink_title">Убрать ярлык игры</string>
+    <string name="custom_game_unlink_message">Убрать ярлык %1$s? Файлы игры, сохранения и настройки контейнера останутся на диске.</string>
+    <string name="custom_game_unlinked">Ярлык убран. Файлы не удалены.</string>
 </resources>

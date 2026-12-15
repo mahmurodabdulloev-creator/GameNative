@@ -7,7 +7,6 @@ import app.gamenative.data.libraryAppId
 import app.gamenative.data.gameSource
 import app.gamenative.data.StoreGame
 import android.content.Context
-import android.net.Uri
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +59,6 @@ import app.gamenative.ui.enums.LibraryTab.Companion.next
 import app.gamenative.ui.enums.LibraryTab.Companion.previous
 import app.gamenative.ui.enums.SortOption
 import app.gamenative.ui.util.SnackbarManager
-import app.gamenative.utils.CustomGameImporter
 import app.gamenative.utils.CustomGameScanner
 import app.gamenative.data.RecommendationRepository
 import app.gamenative.data.RecommendedGame
@@ -787,46 +785,21 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    data class CustomGameImportState(
-        val isImporting: Boolean = false,
-        val progress: CustomGameImporter.Progress? = null,
-    )
-
-    private val _importState = MutableStateFlow(CustomGameImportState())
-    val importState: StateFlow<CustomGameImportState> = _importState.asStateFlow()
-
-    // Retain the former import callback for callers, but register the original path only.
-    @Suppress("UNUSED_PARAMETER")
-    fun importCustomGame(uri: Uri, removeOriginal: Boolean) {
-        val path = app.gamenative.ui.components.getPathFromTreeUri(context, uri)
-        if (path == null || !File(path).isDirectory || !File(path).canRead()) {
-            SnackbarManager.show(context.getString(R.string.custom_game_folder_add_failed))
-            return
-        }
-        addCustomGameFolder(path)
-    }
-
     fun addCustomGameFolder(path: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val normalizedPath = File(path).absolutePath
-            val libraryItem = CustomGameScanner.createLibraryItemFromFolder(normalizedPath)
-            if (libraryItem == null) {
-                Timber.tag("LibraryViewModel").w("Selected folder is not a valid custom game: $normalizedPath")
-                // without storage access the access request is already on screen
-                if (CustomGameScanner.hasStoragePermission(context, normalizedPath)) {
-                    SnackbarManager.show(context.getString(R.string.custom_game_folder_add_failed))
-                }
+            val linkedPath = try {
+                CustomGameScanner.linkFolderInPlace(path)
+            } catch (e: java.io.IOException) {
+                Timber.tag("LibraryViewModel").w(e, "Could not save local game link")
+                null
+            }
+            if (linkedPath == null) {
+                SnackbarManager.show(context.getString(R.string.custom_game_folder_add_failed))
                 return@launch
             }
 
-            val manualFolders = PrefManager.customGameManualFolders.toMutableSet()
-            if (!manualFolders.contains(normalizedPath)) {
-                manualFolders.add(normalizedPath)
-                PrefManager.customGameManualFolders = manualFolders
-            }
-
-            CustomGameScanner.invalidateCache()
             onFilterApps(paginationCurrentPage)
+            SnackbarManager.show(context.getString(R.string.custom_game_folder_linked, linkedPath))
         }
     }
 

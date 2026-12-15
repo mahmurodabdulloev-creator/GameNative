@@ -5,7 +5,6 @@ import app.gamenative.service.store.StoreGames
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.net.Uri
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -107,7 +106,6 @@ import app.gamenative.ui.component.RingTextButton
 import app.gamenative.ui.component.barBlurSource
 import app.gamenative.ui.component.ringToggleable
 import app.gamenative.ui.components.rememberCustomGameFolderPicker
-import app.gamenative.ui.components.requestPermissionsForPath
 import app.gamenative.ui.data.LibraryState
 import app.gamenative.ui.enums.AppFilter
 import app.gamenative.ui.enums.LibraryTab
@@ -143,7 +141,6 @@ import app.gamenative.ui.util.TabSoundOnChange
 import app.gamenative.service.amazon.AmazonService
 import app.gamenative.service.epic.EpicService
 import app.gamenative.service.gog.GOGService
-import app.gamenative.utils.CustomGameScanner
 import app.gamenative.utils.PlatformOAuthHandlers
 import app.gamenative.utils.SteamUtils
 import com.posthog.PostHog
@@ -170,13 +167,10 @@ fun HomeLibraryScreen(
     isSteamConnected: Boolean = false,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val importState by viewModel.importState.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     LibraryScreenContent(
         state = state,
-        importState = importState,
-        onImportCustomGame = viewModel::importCustomGame,
         listState = viewModel.listState,
         sheetState = sheetState,
         onFilterChanged = viewModel::onFilterChanged,
@@ -227,8 +221,6 @@ private fun LibraryScreenContent(
     state: LibraryState,
     listState: LazyGridState,
     sheetState: SheetState,
-    importState: LibraryViewModel.CustomGameImportState = LibraryViewModel.CustomGameImportState(),
-    onImportCustomGame: (Uri, Boolean) -> Unit = { _, _ -> },
     onFilterChanged: (AppFilter) -> Unit,
     onPageChange: (Int) -> Unit,
     onModalBottomSheet: (Boolean) -> Unit,
@@ -646,36 +638,12 @@ private fun LibraryScreenContent(
         return true
     }
 
-    val storagePermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) { }
-
     val folderPicker = rememberCustomGameFolderPicker(
-        onPathSelected = { path ->
-            // When a folder is selected via OpenDocumentTree, the user has already granted
-            // URI permissions for that specific folder. We should verify we can access it
-            // rather than checking for broad storage permissions.
-            val folder = java.io.File(path)
-            val canAccess = try {
-                folder.exists() && (folder.isDirectory && folder.canRead())
-            } catch (e: Exception) {
-                false
-            }
-
-            // Only request permissions if we can't access the folder AND it's outside the sandbox
-            // (folders selected via OpenDocumentTree should already be accessible)
-            if (!canAccess && !CustomGameScanner.hasStoragePermission(context, path)) {
-                requestPermissionsForPath(context, path, storagePermissionLauncher)
-            }
-            if (canAccess) {
-                onAddCustomGameFolder(path)
-            } else {
-                SnackbarManager.show(context.getString(R.string.custom_game_folder_add_failed))
-            }
-        },
+        onPathSelected = onAddCustomGameFolder,
         onFailure = {
             SnackbarManager.show(context.getString(R.string.custom_game_folder_add_failed))
         },
+        localGameOnly = true,
     )
 
     // Local games are linked in place; never copy their contents.

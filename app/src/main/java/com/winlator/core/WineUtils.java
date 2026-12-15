@@ -13,6 +13,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -20,11 +21,16 @@ import java.util.List;
 import java.util.Locale;
 
 import app.gamenative.PrefManager;
+import app.gamenative.utils.CustomGameScanner;
 import app.gamenative.utils.PhysXLayout;
 import timber.log.Timber;
 
 public abstract class WineUtils {
     public static void createDosdevicesSymlinks(Context context, Container container) throws IOException {
+        String linked = CustomGameScanner.INSTANCE.linkedPathForAppId(container.id);
+        if (linked != null && !linked.equals(CustomGameScanner.INSTANCE.accessibleLinkedPathForAppId(container.id))) {
+            throw new IOException("The linked game folder is not accessible");
+        }
         String dosdevicesPath = (new File(container.getRootDir(), ".wine/dosdevices")).getPath();
         File[] files = (new File(dosdevicesPath)).listFiles();
         if (files != null) for (File file : files) if (file.getName().matches("[a-z]:")) file.delete();
@@ -56,7 +62,8 @@ public abstract class WineUtils {
 
         String gameDirectoryPath = null;
         for (String[] drive : container.drivesIterator()) {
-            File linkTarget = new File(drive[1]);
+            boolean directGameDrive = linked != null && drive[0].equalsIgnoreCase("A");
+            File linkTarget = new File(directGameDrive ? linked : drive[1]);
             String path = linkTarget.getAbsolutePath();
             if (!linkTarget.isDirectory() && path.endsWith("/app.gamenative/storage")) {
                 linkTarget.mkdirs();
@@ -65,12 +72,19 @@ public abstract class WineUtils {
             FileUtils.symlink(path, dosdevicesPath+"/"+drive[0].toLowerCase(Locale.ENGLISH)+":");
 
             // Check if this is the A: drive (game directory)
-            if (drive[0].equals("A")) {
+            if (linked == null && drive[0].equals("A")) {
                 if (path.contains("/Steam/steamapps/common/")) {
                     gameDirectoryPath = path;
                 } else if (PrefManager.INSTANCE.getCustomGameManualFolders().contains(path)) {
                     gameDirectoryPath = path;
                 }
+            }
+        }
+
+        if (linked != null) {
+            File mount = new File(dosdevicesPath, "a:");
+            if (!Files.isSymbolicLink(mount.toPath()) || !Files.readSymbolicLink(mount.toPath()).toString().equals(linked)) {
+                throw new IOException("Could not mount the linked game folder as drive A:");
             }
         }
 

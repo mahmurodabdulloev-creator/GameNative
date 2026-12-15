@@ -25,6 +25,8 @@ import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import timber.log.Timber
 import kotlin.collections.component1
@@ -69,33 +71,6 @@ object CustomGameScanner {
             Timber.tag("CustomGameScanner").d("Using default CustomGames path: ${target.path}")
             return target.path
         }
-
-    /**
-     * Destination for imported custom games: CustomGames under the public install root of the
-     * configured install volume, falling back to the app sandbox. On the primary volume app-internal
-     * storage is used: every /storage/emulated path, Android/data included on fuse-bpf devices,
-     * goes through the MediaProvider FUSE daemon, which aborts when wine walks a game folder.
-     */
-    val importRootPath: String
-        get() {
-            val external = PrefManager.externalStoragePath
-            if (PrefManager.useExternalStorage && external.isNotBlank() && File(external).isDirectory) {
-                val dir = File(external, "CustomGames")
-                if (StorageUtils.ensureInstallRoot(dir)) return dir.absolutePath
-            }
-            val appDir = DownloadService.baseExternalAppDirPath
-            if (appDir.isNotEmpty() && !isPrimaryEmulatedVolume(appDir)) {
-                val publicRoot = StorageUtils.publicInstallRoot(File(appDir))
-                if (publicRoot != null) {
-                    val dir = File(publicRoot, "CustomGames")
-                    if (StorageUtils.ensureInstallRoot(dir)) return dir.absolutePath
-                }
-            }
-            return if (isPrimaryEmulatedVolume(appDir)) internalRootPath else defaultRootPath
-        }
-
-    private val internalRootPath: String
-        get() = File(DownloadService.baseDataDirPath, "CustomGames").apply { mkdirs() }.absolutePath
 
     /**
      * Roots whose immediate subfolders are treated as custom games: the public GameNative
@@ -179,6 +154,8 @@ object CustomGameScanner {
             return steamGridLogo.absolutePath
         }
 
+        if (linkedPathForAppId(appId) != null) return findNearbyImageIcon(folder, null)
+
         // 2) If we can uniquely identify an exe, try extracting embedded icon(s)
         val uniqueExeRel = findUniqueExeRelativeToFolder(folder)
         if (!uniqueExeRel.isNullOrEmpty()) {
@@ -220,6 +197,8 @@ object CustomGameScanner {
             Timber.tag("CustomGameScanner").d("Found SteamGridDB logo: ${steamGridLogo.absolutePath}")
             return steamGridLogo.absolutePath
         }
+
+        if (linkedPathForAppId(appId) != null) return findNearbyImageIcon(folder, null)
 
         // 2) Try extracting from the selected container executable
         try {
@@ -416,6 +395,12 @@ object CustomGameScanner {
      */
     fun getLaunchExecutable(container: Container): String {
         val exe = container.executablePath
+        if (linkedPathForAppId(container.id) != null) {
+            val folder = accessibleLinkedPathForAppId(container.id)?.let(::File) ?: return ""
+            return LinkedGamePath.relativeExecutable(folder, exe)
+                ?: findUniqueExeRelativeToFolder(folder)?.let { LinkedGamePath.relativeExecutable(folder, it) }
+                ?: ""
+        }
         if (ContainerUtils.isAbsoluteWindowsPath(exe)) return exe
         val gameFolderPath = ContainerUtils.getADrivePath(container.drives) ?: return ""
         if (exe.isNotEmpty()) {
@@ -582,49 +567,56 @@ object CustomGameScanner {
         return items
     }
 
-    private const val PRIMARY_EMULATED_PREFIX = "/storage/emulated/"
+    private val linkedFolderWrite = Mutex()
 
-    fun isPrimaryEmulatedVolume(path: String): Boolean = path.startsWith(PRIMARY_EMULATED_PREFIX)
+    /** Stores only a physical path and ID. Never reads the game payload into app storage. */
+    suspend fun linkFolderInPlace(path: String): String? = linkedFolderWrite.withLock {
+        val folder = LinkedGamePath.readableDirectory(path) ?: return@withLock null
+        val linked = PrefManager.customGameLinkedFolders
+        val existing = linked[folder.path]
+        if (existing != null && existing > 0) return@withLock folder.path
 
-    /**
-     * Moves a custom game from the primary volume's shared CustomGames roots (public and
-     * Android/data) into app-internal storage. Only folders with a stored id in .gamenative are
-     * moved, since otherwise the id is derived from the folder path and the game would lose its
-     * container.
-     */
-    fun migrateToInternalStorage(folderPath: String?): String? {
-        if (folderPath.isNullOrBlank() || !isPrimaryEmulatedVolume(folderPath)) return folderPath
-        val appDir = DownloadService.baseExternalAppDirPath
-        if (appDir.isEmpty()) return folderPath
-        val sharedRoots = listOfNotNull(
-            StorageUtils.publicInstallRoot(File(appDir))?.let { File(it, "CustomGames") },
-            File(appDir, "CustomGames"),
-        )
-        val src = File(folderPath)
-        if (src.parentFile !in sharedRoots || !src.isDirectory) return folderPath
-        if (GameMetadataManager.getAppId(src) == null) return folderPath
-        val dst = File(internalRootPath, src.name)
-        if (dst.exists()) {
-            Timber.tag("CustomGameScanner").w("Cannot migrate $folderPath; ${dst.absolutePath} already exists")
-            return folderPath
+        val legacy = getOrRebuildCache()
+        fun sameFolder(path: String) = runCatching { File(path).canonicalPath == folder.path }.getOrDefault(false)
+        val oldId = readGameIdFromFile(folder)?.takeIf { it > 0 }
+            ?: legacy.entries.firstOrNull { it.key > 0 && sameFolder(it.value) }?.key
+        val existingId = existing?.let { -it } ?: oldId?.takeIf { id ->
+            val owner = legacy[id]
+            linked.values.none { abs(it) == id } &&
+                (owner == null || sameFolder(owner))
         }
-        val moved = src.renameTo(dst) || runCatching {
-            src.copyRecursively(dst)
-            src.deleteRecursively()
-            true
-        }.getOrElse { e ->
-            Timber.tag("CustomGameScanner").w(e, "Copy of $folderPath failed")
-            dst.deleteRecursively()
-            false
-        }
-        return if (moved) {
-            Timber.tag("CustomGameScanner").i("Migrated custom game $folderPath to ${dst.absolutePath}")
-            invalidateCache()
-            dst.absolutePath
-        } else {
-            Timber.tag("CustomGameScanner").w("Could not migrate $folderPath; leaving in place")
-            folderPath
-        }
+        val reserved = legacy.keys + linked.values.map { abs(it) }
+        val id = existingId ?: LinkedGamePath.freeId(folder.path, reserved)
+        PrefManager.saveCustomGameLinkedFolders(linked + (folder.path to id))
+        invalidateCache()
+        folder.path
+    }
+
+    /** Hides a shortcut; the original path and all existing container files remain untouched. */
+    suspend fun unlinkFolder(appId: String): Boolean = linkedFolderWrite.withLock {
+        val id = customId(appId) ?: return@withLock false
+        val linked = PrefManager.customGameLinkedFolders
+        val path = linked.entries.firstOrNull { it.value == id }?.key ?: return@withLock false
+        PrefManager.saveCustomGameLinkedFolders(linked + (path to -id))
+        invalidateCache()
+        true
+    }
+
+    private fun customId(appId: String): Int? {
+        val prefix = "${GameSource.CUSTOM_GAME.name}_"
+        return appId.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)?.toIntOrNull()?.takeIf { it > 0 }
+    }
+
+    /** Returns the recorded path even if the volume is currently unplugged or inaccessible. */
+    fun linkedPathForAppId(appId: String): String? {
+        val id = customId(appId) ?: return null
+        return PrefManager.customGameLinkedFolders.entries.firstOrNull { abs(it.value) == id }?.key
+    }
+
+    fun accessibleLinkedPathForAppId(appId: String): String? {
+        val id = customId(appId) ?: return null
+        val path = PrefManager.customGameLinkedFolders.entries.firstOrNull { it.value == id }?.key ?: return null
+        return LinkedGamePath.readableDirectory(path)?.takeIf { it.path == path }?.path
     }
 
     /**
@@ -632,14 +624,22 @@ object CustomGameScanner {
      * delete when the game is removed, unlike folders mapped in place.
      */
     fun isManagedFolder(folderPath: String): Boolean =
-        scanRootPaths.any { folderPath.startsWith("$it/") }
+        runCatching { File(folderPath).canonicalPath }.getOrDefault(folderPath) !in PrefManager.customGameLinkedFolders &&
+            scanRootPaths.any { folderPath.startsWith("$it/") }
 
-    /** Manually added folders plus every immediate subfolder of the scan roots. */
-    private fun candidateFolders(): Set<String> {
+    /** New links show first. Old manually added and auto-discovered folders are retained. */
+    private fun candidateFolders(includeLinks: Boolean = true): Set<String> {
+        val linked = PrefManager.customGameLinkedFolders
         val folders = LinkedHashSet<String>()
-        folders.addAll(PrefManager.customGameManualFolders)
+        if (includeLinks) folders.addAll(linked.filterValues { it > 0 }.keys)
+        val seen = linked.keys.toMutableSet()
+        fun addLegacy(path: String) {
+            val canonical = runCatching { File(path).canonicalPath }.getOrDefault(path)
+            if (seen.add(canonical)) folders.add(path)
+        }
+        PrefManager.customGameManualFolders.forEach(::addLegacy)
         for (root in scanRootPaths) {
-            File(root).listFiles { f -> f.isDirectory }?.forEach { folders.add(it.absolutePath) }
+            File(root).listFiles { f -> f.isDirectory }?.forEach { addLegacy(it.absolutePath) }
         }
         return folders
     }
@@ -680,6 +680,13 @@ object CustomGameScanner {
             return null
         }
 
+        val linkedId = PrefManager.customGameLinkedFolders[folder.absolutePath]
+        if (linkedId != null) {
+            if (linkedId <= 0 || LinkedGamePath.readableDirectory(folderPath)?.path != folderPath) return null
+            return localLibraryItem(folder, linkedId)
+        }
+
+        // Historic Steam matching is left intact for legacy entries, never for a new direct link.
         if (SteamService.instance != null && PrefManager.importCustomGameAsSteamGame) {
             val steamApps = SteamService.findSteamAppWithInstallDir(dirName = folder.name)
             if (steamApps?.size == 1) {
@@ -731,16 +738,18 @@ object CustomGameScanner {
         val appId = "${GameSource.CUSTOM_GAME.name}_$idPart"
 
         handleCustomGameDetection(folder, appId, idPart)
+        return localLibraryItem(folder, idPart)
+    }
 
-        return LibraryItem(
+    private fun localLibraryItem(folder: File, idPart: Int): LibraryItem =
+        LibraryItem(
             index = 0,
-            appId = appId,
+            appId = "${GameSource.CUSTOM_GAME.name}_$idPart",
             name = folder.name,
             iconHash = "",
             isShared = false,
             gameSource = GameSource.CUSTOM_GAME,
         )
-    }
 
     /**
      * Reads the game ID from the .gamenative file in the given folder.
@@ -781,7 +790,7 @@ object CustomGameScanner {
      */
     private fun getOrRebuildCache(): Map<Int, String> {
         return CustomGameCache.getOrRebuildCache(
-            getManualFolders = { candidateFolders() },
+            getManualFolders = { candidateFolders(includeLinks = false) },
             readGameIdFromFile = { folder -> readGameIdFromFile(folder) },
         )
     }
@@ -813,7 +822,8 @@ object CustomGameScanner {
         // Use the stored id unless another live folder owns it, e.g. an imported copy whose
         // .gamenative was copied along with the game files
         val storedId = readGameIdFromFile(folder)
-        if (storedId != null) {
+        val linkedIds = PrefManager.customGameLinkedFolders.values.map { abs(it) }.toSet()
+        if (storedId != null && storedId !in linkedIds) {
             val owner = getOrRebuildCache()[storedId]
             if (owner == null || owner == folder.absolutePath || !File(owner).isDirectory) {
                 return storedId
@@ -824,8 +834,8 @@ object CustomGameScanner {
 
         // On a stored-id collision the colliding id must stay reserved for its owner, so
         // nothing is excluded from the taken set
-        val existingIds = if (storedId != null) {
-            getOrRebuildCache().keys.toSet()
+        val existingIds = linkedIds + if (storedId != null) {
+            getOrRebuildCache().keys
         } else {
             getAllExistingGameIds(excludeFolder = folder)
         }
@@ -851,6 +861,11 @@ object CustomGameScanner {
      * Returns the folder path if found, null otherwise.
      */
     fun findCustomGameById(gameId: Int): String? {
+        val linked = PrefManager.customGameLinkedFolders.entries.firstOrNull { abs(it.value) == gameId }
+        if (linked != null) {
+            // A missing or hidden in-place link must never resolve to an older copied folder.
+            return accessibleLinkedPathForAppId("${GameSource.CUSTOM_GAME.name}_$gameId")
+        }
         val cache = getOrRebuildCache()
         val folderPath = cache[gameId]
 

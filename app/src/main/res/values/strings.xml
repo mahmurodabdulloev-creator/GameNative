@@ -181,7 +181,7 @@
     <string name="custom_games_folders_found">%d folders found</string>
     <string name="custom_games_scan_description">Folders in these paths are scanned for .exe files and listed as custom games. This may slow down the app startup time.</string>
     <string name="custom_game_folder_picker_error">Failed to resolve folder path</string>
-    <string name="custom_game_folder_add_failed">Could not add this folder. In the folder picker, open the device storage and select the folder there.</string>
+    <string name="custom_game_folder_add_failed">This folder cannot be opened in place. Select a folder under internal storage or a mounted SD card, and allow file access if requested. No files were copied.</string>
     <string name="container_config_drive_letter_missing">Drive letter is missing</string>
     <string name="container_config_invalid_drive_path">Invalid drive path</string>
     <string name="custom_game_exe_selection_title">Executable Selection Required</string>
@@ -854,7 +854,7 @@
     <string name="last_played">Last Played</string>
     <string name="playtime">Playtime</string>
     <string name="add_custom_game_content_desc">Add custom game</string>
-    <string name="add_custom_game_dialog_title">Add Custom Game</string>
+    <string name="add_custom_game_dialog_title">Link a Game Folder</string>
     <string name="add_custom_game_dialog_message">Please select the folder containing the game files you want to add as a custom game.</string>
     <string name="add_custom_game_dont_show_again">Don\'t show this dialog again</string>
     <string name="custom_game_importing">Importing game…</string>
@@ -1732,7 +1732,7 @@
     <string name="settings_interface_show_gamepad_hints_subtitle">Show the controller button hints bar at the bottom of the screen</string>
     <string name="settings_interface_icon_style">Icon style</string>
     <string name="settings_interface_custom_games">Custom Games</string>
-    <string name="settings_interface_custom_game_import_as_steam">Import custom games as Steam games</string>
+    <string name="settings_interface_custom_game_import_as_steam">Match legacy custom game folders to Steam</string>
     <string name="settings_interface_wifi_only_title">Download only over Wi-Fi/LAN</string>
     <string name="settings_interface_wifi_only_subtitle">Prevent downloads on cellular data</string>
     <string name="settings_interface_external_storage_title">Write to external storage</string>
@@ -2156,7 +2156,7 @@
     <string name="action_select">Select</string>
     <string name="action_refresh">Refresh</string>
     <string name="action_details">Details</string>
-    <string name="action_add_game">Add Game</string>
+    <string name="action_add_game">Link game folder</string>
     <string name="action_system">System</string>
 
     <!-- Search -->
@@ -3744,4 +3744,9 @@
     <string name="base_game_launch_anyway">Launch anyway</string>
     <string name="base_game_unknown_name">the base game (Steam app %1$d)</string>
     <string name="base_game_uninstall_dependents">%1$s is needed by: %2$s. They will not start until you reinstall it.</string>
+    <string name="custom_game_folder_linked">Linked in place. No game files copied: %1$s</string>
+    <string name="custom_game_folder_unavailable">The original game folder is not accessible: %1$s. Reconnect the storage or restore file access.</string>
+    <string name="custom_game_unlink_title">Remove game link</string>
+    <string name="custom_game_unlink_message">Remove the link to %1$s? Its files, saves, and container settings stay on disk.</string>
+    <string name="custom_game_unlinked">Game link removed. No files were deleted.</string>
 </resources>
